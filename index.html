@@ -83,7 +83,8 @@ const days=s=>Math.round((new Date(today()+'T00:00')-new Date(String(s).slice(0,
 const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 
 let cfg=store.get('ht.cfg',{owner:'',repo:'',branch:'main',token:''});
-let S={snap:null,lots:[],demo:true,filter:'PASS',q:''};
+let S={snap:null,lots:[],demo:true,filter:'PASS',q:'',settings:{}};
+const limit=()=>Math.max(1,Math.min(100,+(S.settings.max_suggestions||10)));
 const live=()=>cfg.owner&&cfg.repo&&cfg.token;
 
 /* ---------- GitHub ---------- */
@@ -133,7 +134,8 @@ async function load(){
       if(rr.status===401)throw new Error('Token is wrong or expired. Make a new one and paste it in Settings.');
       if(rr.status===403||rr.status===404)throw new Error(`Can't open ${cfg.owner}/${cfg.repo}. Check the spelling in Settings, and that your token has access to this repo.`);
       if(!rr.ok)throw new Error('GitHub error '+rr.status+'. Try Reload.');
-      const [snapT,lotT]=await Promise.all([getRaw('data/snapshot.json'),getRaw('holdings.csv')]);
+      const [snapT,lotT,setT]=await Promise.all([getRaw('data/snapshot.json'),getRaw('holdings.csv'),getRaw('settings.json')]);
+      try{S.settings=setT?JSON.parse(setT):{}}catch{S.settings={}}
       S.snap=snapT?JSON.parse(snapT):{stocks:{},market:{level:'UNKNOWN',reasons:['Connected to your repo, but no scan results yet. Wait for the scan to finish (green tick in GitHub Actions), then tap Reload.']},holdings:[],counts:{}};
       S.lots=parseLots(lotT);S.demo=false;
     }else{Object.assign(S,demo(),{demo:true})}
@@ -148,7 +150,8 @@ function groups(){const g={};for(const l of S.lots){const h=g[l.symbol]??={symbo
   return Object.values(g).map(h=>{const st=S.snap.stocks[h.symbol]||{};const price=st.price??h.cost/h.qty;return{...h,avg:h.cost/h.qty,price,value:price*h.qty,st,flags:(S.snap.holdings||[]).find(x=>x.symbol===h.symbol)?.flags||[]}}).sort((a,b)=>b.value-a.value)}
 function spark(a,w=72,h=28){if(!a||a.length<2)return'';const mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1;const pts=a.map((v,i)=>`${(i/(a.length-1)*w).toFixed(1)},${(h-2-(v-mn)/r*(h-4)).toFixed(1)}`).join(' ');const c=a[a.length-1]>=a[0]?'var(--ok)':'var(--bad)';return`<svg class="sp" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.8"/></svg>`}
 const pill=s=>`<span class="pill ${esc(s)}">${s==='PASS'?'Halal':s==='REVIEW'?'Review':s==='FAIL'?'Not halal':'?'}</span>`;
-const buyZone=()=>Object.entries(S.snap.stocks).filter(([,r])=>r.status==='PASS'&&(r.score??0)>=70&&r.vs_sma200<=0.15).sort((a,b)=>b[1].score-a[1].score);
+const buyZoneAll=()=>Object.entries(S.snap.stocks).filter(([,r])=>r.status==='PASS'&&(r.score??0)>=70&&r.vs_sma200<=0.15).sort((a,b)=>b[1].score-a[1].score);
+const buyZone=()=>buyZoneAll().slice(0,limit());
 function stockRow(s,r,right){return`<div class="row" data-s="${esc(s)}" role="button" tabindex="0"><div class="score">${r.score??'–'}</div><div class="g"><b>${esc(s)}</b><div class="mut" style="font-size:13px">${esc((r.name||'').slice(0,30))}</div></div>${spark(r.spark)}<div class="r num">${right??inr(r.price)+`<div style="font-size:13px" class="${r.vs_sma200<0?'dn':'up'}">${pct(r.vs_sma200,0)} vs 200d</div>`}</div></div>`}
 
 /* ---------- views ---------- */
@@ -157,14 +160,14 @@ V.home=()=>{
   const G=groups(),inv=G.reduce((a,h)=>a+h.cost,0),val=G.reduce((a,h)=>a+h.value,0),pl=val-inv;
   const m=S.snap.market||{},lv=['LOW','ELEVATED','HIGH'].indexOf(m.level);
   const flags=G.flatMap(h=>h.flags.map(f=>({s:h.symbol,sev:f[1],msg:f[2]})));
-  const bz=buyZone().slice(0,5);
+  const bz=buyZone(),bzAll=buyZoneAll().length;
   return`<section><div class="mut" style="font-size:14px;font-weight:600">Portfolio value</div><div class="big num">${inr(val)}</div>
    <div class="num" style="font-size:18px;font-weight:700;margin-top:6px"><span class="${pl>=0?'up':'dn'}">${pl>=0?'+':'−'}${inr(Math.abs(pl))} (${pct(inv?pl/inv:0)})</span> <span class="mut" style="font-weight:400">on ${inr(inv)} invested</span></div></section>
   <section><h2>Market risk: ${esc(m.level||'–')}</h2><div class="risk">${[0,1,2].map(i=>`<div class="${i<=lv?'on':''}${lv===2?' h':''}"></div>`).join('')}</div><div class="rl"><span>Low</span><span style="text-align:center">Elevated</span><span style="text-align:right">High</span></div>
    <p class="mut" style="margin:10px 0 0;font-size:15px">${(m.reasons||[]).map(esc).join(' · ')}</p></section>
   <section><h2>Needs attention</h2>${flags.length?flags.map(f=>`<div class="flag ${esc(f.sev)}"><b>${esc(f.s)}</b> ${esc(f.msg)}</div>`).join(''):`<div class="empty">All holdings look fine. No message means hold.</div>`}</section>
   <section><h2>Recent alerts</h2>${(S.snap.recent_alerts||[]).length?S.snap.recent_alerts.slice(0,6).map(a=>`<div class="flag INFO"><div class="mut" style="font-size:13px">${esc(a.date)}</div>${esc(a.text).replace(/\n/g,'<br>')}</div>`).join(''):`<div class="empty">No alerts yet. They appear here and on Telegram after each evening scan.</div>`}</section>
-  <section><h2>Buy zone now</h2>${bz.length?bz.map(([s,r])=>stockRow(s,r)).join(''):`<div class="empty">No halal stock is in the buy zone today. Patience is part of the plan.</div>`}</section>`;
+  <section><h2>Buy zone now</h2><div class="mut" style="font-size:14px;margin:-6px 0 8px">Your top ${limit()}${bzAll>bz.length?` of ${bzAll} in the buy zone today`:''} · change in Settings</div>${bz.length?bz.map(([s,r])=>stockRow(s,r)).join(''):`<div class="empty">No halal stock is in the buy zone today. Patience is part of the plan.</div>`}</section>`;
 };
 V.holdings=()=>{
   const G=groups();
@@ -186,6 +189,9 @@ V.settings=()=>`<section><h2>Connect your repo</h2><p class="mut" style="font-si
   <label>Branch<input name="branch" value="${esc(cfg.branch)}"></label>
   <label>Access token<input name="token" type="password" value="${esc(cfg.token)}" placeholder="github_pat_…" autocomplete="off"></label>
   <button class="btn pri">Save and connect</button></form></section>
+  <section><h2>Suggestions</h2><form id="sf"><label>Maximum buy suggestions<input name="max" type="number" inputmode="numeric" min="1" max="100" step="1" value="${limit()}"></label>
+   <p class="mut" style="font-size:14px;margin:0">Only your top picks by score are suggested and sent to Telegram. Start with 5 to 10; raise it when you have more time and money.</p>
+   <p id="smsg" style="margin:0;font-weight:600"></p><button class="btn pri">Save</button></form></section>
   <section><h2>Actions</h2><div style="display:grid;gap:10px"><button class="btn" data-act="scan">Run a scan now</button><button class="btn" data-act="forget">Disconnect and forget token</button></div><p id="msg"></p></section>
   <section class="mut" style="font-size:14px">Rule-based signals for personal research, not financial or religious advice. Confirm Shariah status with a scholar you trust.</section>`;
 
@@ -238,6 +244,15 @@ async function saveTrade(f){
   }catch(e){msg.className='dn';msg.textContent=e.message+'. Check your token in Settings.';$('#tgo').disabled=false}
 }
 
+async function saveSettings(f){
+  const n=Math.round(+f.max.value),m=$('#smsg');
+  if(!(n>=1&&n<=100)){m.className='dn';m.textContent='Enter a number from 1 to 100.';return}
+  const next={...S.settings,max_suggestions:n};m.className='mut';m.textContent='Saving…';
+  try{if(!S.demo)await putFile('settings.json',JSON.stringify(next,null,1)+'\n',`set max suggestions to ${n}`);
+    S.settings=next;m.className='up';m.textContent=S.demo?`Saved on this screen only (sample mode).`:`Saved. Home shows your top ${n} now; Telegram follows from the next scan.`}
+  catch(e){m.className='dn';m.textContent=e.message+'. Check your token in Settings.'}
+}
+
 /* ---------- routing + events ---------- */
 function route(){
   const v=(location.hash||'#home').slice(1);const name=V[v]?v:'home';
@@ -261,6 +276,7 @@ document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;c
 document.addEventListener('submit',e=>{e.preventDefault();
   if(e.target.id==='cf'){const fd=new FormData(e.target);cfg={owner:fd.get('owner').trim(),repo:fd.get('repo').trim(),branch:fd.get('branch').trim()||'main',token:fd.get('token').trim()};store.set('ht.cfg',cfg);location.hash='#home';load()}
   if(e.target.id==='tf')saveTrade(e.target);
+  if(e.target.id==='sf')saveSettings(e.target);
 });
 $('#refresh').addEventListener('click',load);
 load();

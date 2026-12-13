@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halal stock tracker</title>
+<meta name="claude:search" content="A mobile web app for tracking long-term Shariah-compliant Indian stocks. It shows market risk, portfolio value and profit, buy-zone candidates with scores, and lets you record buys and sells. Clean black-and-white timetable style with large numbers and status colours, like a personal stock dashboard or portfolio tracker.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm, exact, a personal ledger - numbers first, no hype
+   IDEA: a Swiss station departure board for your money: big hanging figures, one thick rule
+   PICTURE: the home screen's giant portfolio value + a three-segment market risk bar
+   COLOUR and TYPE: white/black, signal red accent, green/amber/red only for halal and P/L status; Archivo wide 800 + Archivo
+   LAYOUT: single phone column, sticky bottom tabs, sheets open in-flow */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#f1f1f1);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#e4e4e4,#262626);--soft:light-dark(#f4f4f4,#181818);--red:#e4002b;--ok:light-dark(#0a7d3b,#3ecf7a);--warn:light-dark(#a85f00,#f0b440);--bad:light-dark(#c4001f,#ff5a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Archivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-stretch:112%;font-weight:800;line-height:1.05;margin:0;text-wrap:balance}
+button,input,select{font:inherit;color:inherit}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1.5px solid var(--ink);background:var(--bg);font-weight:700;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg)}.btn:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.mut{color:var(--mut)}.num{font-variant-numeric:tabular-nums;white-space:nowrap}.up{color:var(--ok)}.dn{color:var(--bad)}
+.pill{display:inline-block;font-size:13px;font-weight:700;padding:2px 9px;border-radius:99px;border:1.5px solid currentColor}
+.PASS{color:var(--ok)}.REVIEW{color:var(--warn)}.FAIL{color:var(--bad)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;padding:18px 16px 12px;border-bottom:4px solid var(--ink)}
+header h1{font-size:22px}header small{font-size:13px}
+#demo{background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:6px 16px}
+main{max-width:640px;margin:0 auto;padding:0 16px 24px;min-height:70vh}
+section{padding:20px 0;border-bottom:1px solid var(--line)}section h2{font-size:20px;margin-bottom:12px}
+</style>
+<header><div><h1>Halal tracker</h1><small class="mut" id="upd">Loading…</small></div><button class="btn" id="refresh" aria-label="Reload data">Reload</button></header>
+<div id="demo" hidden>Sample data. Connect your repo in Settings to see your own.</div>
+<style>
+.big{font-size:clamp(40px,13vw,60px);font-weight:800;font-stretch:115%;line-height:1}
+.risk{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:10px 0 6px}.risk div{height:14px;background:var(--soft);border-radius:3px}
+.risk .on{background:var(--ink)}.risk .on.h{background:var(--red)}
+.rl{display:grid;grid-template-columns:repeat(3,1fr);font-size:13px;color:var(--mut)}
+.row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);cursor:pointer;min-height:56px}
+.row:first-child{border-top:0}.row .g{flex:1}.row b{font-stretch:110%}.row .r{text-align:right}
+.flag{padding:10px 12px;border-radius:10px;background:var(--soft);margin:8px 0;font-size:15px;border-left:4px solid var(--warn);border-radius:0 10px 10px 0}
+.flag.HIGH{border-left-color:var(--bad)}.flag.INFO{border-left-color:var(--mut)}
+.score{font-size:22px;font-weight:800;font-stretch:115%;width:44px;text-align:center}
+svg.sp{width:72px;height:28px;flex:none}
+.empty{padding:16px;background:var(--soft);border-radius:10px}
+</style>
+<main id="view"></main>
+<style>
+#sheet{max-width:640px;margin:0 auto;padding:0 16px 24px}
+.sheet{border:2px solid var(--ink);border-radius:16px;padding:18px;margin:16px 0}
+.kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin:14px 0}.kv div{font-size:13px;color:var(--mut)}.kv b{display:block;font-size:18px;color:var(--ink)}
+.bar{height:8px;background:var(--soft);border-radius:4px;position:relative;margin:4px 0 10px}.bar i{position:absolute;inset:0 auto 0 0;border-radius:4px;background:var(--ok)}.bar i.x{background:var(--bad)}.bar s{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink)}
+.fig{position:relative;height:160px;margin:12px 0}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+form{display:grid;gap:12px}label{display:grid;gap:4px;font-size:14px;font-weight:600}
+input,select{min-height:44px;font-size:16px;padding:0 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}.seg button{min-height:44px;border-radius:10px;border:1.5px solid var(--ink);background:var(--bg);font-weight:700}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}.chips button{min-height:36px;padding:0 12px;border-radius:99px;border:1.5px solid var(--line);background:var(--bg);font-size:14px;font-weight:600}.chips button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+#msg{min-height:22px;font-size:14px;font-weight:600}
+</style>
+<div id="sheet"></div>
+<style>
+nav{position:sticky;bottom:0;background:var(--bg);border-top:4px solid var(--ink);display:grid;grid-template-columns:repeat(4,1fr);padding-bottom:env(safe-area-inset-bottom)}
+nav a{display:grid;place-items:center;min-height:56px;text-decoration:none;color:var(--mut);font-weight:700;font-size:14px}
+nav a[aria-current=page]{color:var(--ink);box-shadow:inset 0 4px 0 var(--red)}
+</style>
+<nav><a href="#home">Home</a><a href="#holdings">Holdings</a><a href="#picks">Picks</a><a href="#settings">Settings</a></nav>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=(n,d=0)=>n==null||isNaN(n)?'–':'₹'+Number(n).toLocaleString('en-IN',{maximumFractionDigits:d,minimumFractionDigits:d});
+const pct=(n,d=1)=>n==null||isNaN(n)?'–':(n>0?'+':'')+(n*100).toFixed(d)+'%';
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const days=s=>Math.round((new Date(today()+'T00:00')-new Date(String(s).slice(0,10)+'T00:00'))/864e5);
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+
+let cfg=store.get('ht.cfg',{owner:'',repo:'',branch:'main',token:''});
+let S={snap:null,lots:[],demo:true,filter:'PASS',q:''};
+const live=()=>cfg.owner&&cfg.repo&&cfg.token;
+
+/* ---------- GitHub ---------- */
+const api=(p,o={})=>fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/${p}`,{...o,headers:{Authorization:'Bearer '+cfg.token,'X-GitHub-Api-Version':'2022-11-28',...(o.headers||{})}});
+async function getRaw(path){const r=await api(`contents/${path}?ref=${cfg.branch}&t=${Date.now()}`,{headers:{Accept:'application/vnd.github.raw+json'}});if(r.status===404)return null;if(!r.ok)throw new Error(`GitHub ${r.status} reading ${path}`);return r.text()}
+async function putFile(path,text,message){
+  const r=await api(`contents/${path}?ref=${cfg.branch}`,{headers:{Accept:'application/vnd.github+json'}});
+  const sha=r.ok?(await r.json()).sha:undefined;
+  const b64=btoa(unescape(encodeURIComponent(text)));
+  const w=await api(`contents/${path}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({message,content:b64,sha,branch:cfg.branch})});
+  if(!w.ok)throw new Error(`GitHub ${w.status} saving ${path}`);
+}
+
+/* ---------- CSV ---------- */
+const parseLots=t=>(t||'').trim().split(/\r?\n/).slice(1).filter(l=>l.trim()&&!l.startsWith('#')).map(l=>{const[a,b,c,d]=l.split(',');return{symbol:a.trim().toUpperCase(),qty:+b,buy_price:+c,buy_date:d.trim()}});
+const lotsCsv=L=>'symbol,qty,buy_price,buy_date\n'+[...L].sort((a,b)=>a.symbol.localeCompare(b.symbol)||a.buy_date.localeCompare(b.buy_date)).map(l=>`${l.symbol},${+l.qty},${+l.buy_price},${l.buy_date}`).join('\n')+'\n';
+
+/* ---------- demo data (sample numbers, not real prices) ---------- */
+function demo(){
+  let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+  const D=[['TCS','Tata Consultancy Services','Technology',3780,24,.48,'PASS'],['INFY','Infosys','Technology',1610,25,.31,'PASS'],['PERSISTENT','Persistent Systems','Technology',5410,52,.24,'PASS'],['HCLTECH','HCL Technologies','Technology',1690,26,.25,'PASS'],['HINDUNILVR','Hindustan Unilever','Consumer Defensive',2350,55,.21,'PASS'],['NESTLEIND','Nestle India','Consumer Defensive',2290,68,.9,'PASS'],['ASIANPAINT','Asian Paints','Basic Materials',2410,58,.21,'PASS'],['SUNPHARMA','Sun Pharmaceutical','Healthcare',1740,36,.16,'PASS'],['DRREDDY','Dr. Reddy\'s Laboratories','Healthcare',1280,19,.19,'PASS'],['MARUTI','Maruti Suzuki','Consumer Cyclical',12650,27,.16,'PASS'],['TITAN','Titan Company','Consumer Cyclical',3520,85,.3,'PASS'],['ULTRACEMCO','UltraTech Cement','Basic Materials',11400,48,.11,'PASS'],['RELIANCE','Reliance Industries','Energy',1290,24,.09,'REVIEW'],['HDFCBANK','HDFC Bank','Financial Services',1720,19,.15,'FAIL'],['ITC','ITC','Consumer Defensive',410,25,.28,'FAIL']];
+  const stocks={};
+  D.forEach(([s,name,sector,price,pe,roe,status],i)=>{
+    const sp=[];let p=price*(0.8+rnd()*0.3);for(let w=0;w<53;w++){p*=1+(rnd()-0.48)*0.05;sp.push(+p.toFixed(1))}
+    const k=price/sp[52];for(let w=0;w<53;w++)sp[w]=+(sp[w]*k).toFixed(1);
+    const sma=sp.slice(13).reduce((a,b)=>a+b,0)/40,hi=Math.max(...sp);
+    const rsi=25+rnd()*50,vs=price/sma-1;
+    const score=status==='FAIL'?undefined:Math.round(Math.min(95,(roe>.15?25:12)+(pe<40?20:8)+(vs<0.05?20:5)+(rsi<40?12:4)+rnd()*15));
+    stocks[s]={name,sector,status,price,pe,roe,rsi:+rsi.toFixed(0),sma200:+sma.toFixed(0),vs_sma200:vs,from_high:price/hi-1,high52:hi,spark:sp,score,
+      score_reasons:score?[`ROE ${Math.round(roe*100)}%`,vs<0.05?'near 200-day avg':'above 200-day avg',rsi<40?'oversold':'neutral momentum']:undefined,
+      halal_reasons:status==='PASS'?['on official NSE Shariah list']:status==='REVIEW'?['passes our ratios but not on official NSE Shariah list']:[sector==='Financial Services'?'excluded industry (bank)':'excluded business (tobacco)'],
+      ratios:{debt:.02+rnd()*.12,cash:.03+rnd()*.1,recv:.05+rnd()*.15,interest:.004+rnd()*.015},purification:.004+rnd()*.015};
+  });
+  stocks.PERSISTENT.score=82;stocks.PERSISTENT.vs_sma200=-0.04;stocks.PERSISTENT.rsi=36;
+  const lots=[{symbol:'TCS',qty:5,buy_price:3450,buy_date:'2025-12-31'},{symbol:'INFY',qty:10,buy_price:1520,buy_date:'2026-08-13'},{symbol:'HINDUNILVR',qty:4,buy_price:2400,buy_date:'2026-10-12'}];
+  return{snap:{generated:today()+'T16:15',market:{level:'ELEVATED',reasons:['Nifty 7% from 52-week high','India VIX elevated (21)']},counts:{PASS:12,REVIEW:1,FAIL:2},stocks,
+    recent_alerts:[{date:today(),text:'🟢 BUY ZONE: PERSISTENT - score 82/100\n₹5,410 · -4% vs 200-day avg · -18% from 52w high'},{date:today(),text:'ℹ️ TCS: lot bought 2025-12-31 becomes long-term in 21 days.'}],
+    holdings:[{symbol:'TCS',flags:[['ltcg','INFO','Lot bought 2025-12-31 becomes long-term in 21 days. Selling before that = 20% tax instead of 12.5%.']]},{symbol:'HINDUNILVR',flags:[]},{symbol:'INFY',flags:[]}]},lots};
+}
+
+/* ---------- load ---------- */
+async function load(){
+  $('#upd').textContent='Loading…';
+  try{
+    if(live()){
+      const [snapT,lotT]=await Promise.all([getRaw('data/snapshot.json'),getRaw('holdings.csv')]);
+      S.snap=snapT?JSON.parse(snapT):{stocks:{},market:{level:'UNKNOWN',reasons:['No scan yet. Run one from Settings.']},holdings:[],counts:{}};
+      S.lots=parseLots(lotT);S.demo=false;
+    }else{Object.assign(S,demo(),{demo:true})}
+    $('#upd').textContent=S.snap.generated?'Updated '+String(S.snap.generated).replace('T',' ').slice(0,16)+' IST':'Not scanned yet';
+  }catch(e){Object.assign(S,demo(),{demo:true});$('#upd').textContent='Could not reach GitHub, showing sample';console.error(e)}
+  $('#demo').hidden=!S.demo;route();
+}
+
+/* ---------- helpers ---------- */
+function groups(){const g={};for(const l of S.lots){const h=g[l.symbol]??={symbol:l.symbol,qty:0,cost:0,lots:[],first:l.buy_date};h.qty+=l.qty;h.cost+=l.qty*l.buy_price;h.lots.push(l);if(l.buy_date<h.first)h.first=l.buy_date}
+  return Object.values(g).map(h=>{const st=S.snap.stocks[h.symbol]||{};const price=st.price??h.cost/h.qty;return{...h,avg:h.cost/h.qty,price,value:price*h.qty,st,flags:(S.snap.holdings||[]).find(x=>x.symbol===h.symbol)?.flags||[]}}).sort((a,b)=>b.value-a.value)}
+function spark(a,w=72,h=28){if(!a||a.length<2)return'';const mn=Math.min(...a),mx=Math.max(...a),r=mx-mn||1;const pts=a.map((v,i)=>`${(i/(a.length-1)*w).toFixed(1)},${(h-2-(v-mn)/r*(h-4)).toFixed(1)}`).join(' ');const c=a[a.length-1]>=a[0]?'var(--ok)':'var(--bad)';return`<svg class="sp" viewBox="0 0 ${w} ${h}" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${c}" stroke-width="1.8"/></svg>`}
+const pill=s=>`<span class="pill ${esc(s)}">${s==='PASS'?'Halal':s==='REVIEW'?'Review':s==='FAIL'?'Not halal':'?'}</span>`;
+const buyZone=()=>Object.entries(S.snap.stocks).filter(([,r])=>r.status==='PASS'&&(r.score??0)>=70&&r.vs_sma200<=0.15).sort((a,b)=>b[1].score-a[1].score);
+function stockRow(s,r,right){return`<div class="row" data-s="${esc(s)}" role="button" tabindex="0"><div class="score">${r.score??'–'}</div><div class="g"><b>${esc(s)}</b><div class="mut" style="font-size:13px">${esc((r.name||'').slice(0,30))}</div></div>${spark(r.spark)}<div class="r num">${right??inr(r.price)+`<div style="font-size:13px" class="${r.vs_sma200<0?'dn':'up'}">${pct(r.vs_sma200,0)} vs 200d</div>`}</div></div>`}
+
+/* ---------- views ---------- */
+const V={};
+V.home=()=>{
+  const G=groups(),inv=G.reduce((a,h)=>a+h.cost,0),val=G.reduce((a,h)=>a+h.value,0),pl=val-inv;
+  const m=S.snap.market||{},lv=['LOW','ELEVATED','HIGH'].indexOf(m.level);
+  const flags=G.flatMap(h=>h.flags.map(f=>({s:h.symbol,sev:f[1],msg:f[2]})));
+  const bz=buyZone().slice(0,5);
+  return`<section><div class="mut" style="font-size:14px;font-weight:600">Portfolio value</div><div class="big num">${inr(val)}</div>
+   <div class="num" style="font-size:18px;font-weight:700;margin-top:6px"><span class="${pl>=0?'up':'dn'}">${pl>=0?'+':'−'}${inr(Math.abs(pl))} (${pct(inv?pl/inv:0)})</span> <span class="mut" style="font-weight:400">on ${inr(inv)} invested</span></div></section>
+  <section><h2>Market risk: ${esc(m.level||'–')}</h2><div class="risk">${[0,1,2].map(i=>`<div class="${i<=lv?'on':''}${lv===2?' h':''}"></div>`).join('')}</div><div class="rl"><span>Low</span><span style="text-align:center">Elevated</span><span style="text-align:right">High</span></div>
+   <p class="mut" style="margin:10px 0 0;font-size:15px">${(m.reasons||[]).map(esc).join(' · ')}</p></section>
+  <section><h2>Needs attention</h2>${flags.length?flags.map(f=>`<div class="flag ${esc(f.sev)}"><b>${esc(f.s)}</b> ${esc(f.msg)}</div>`).join(''):`<div class="empty">All holdings look fine. No message means hold.</div>`}</section>
+  <section><h2>Recent alerts</h2>${(S.snap.recent_alerts||[]).length?S.snap.recent_alerts.slice(0,6).map(a=>`<div class="flag INFO"><div class="mut" style="font-size:13px">${esc(a.date)}</div>${esc(a.text).replace(/\n/g,'<br>')}</div>`).join(''):`<div class="empty">No alerts yet. They appear here and on Telegram after each evening scan.</div>`}</section>
+  <section><h2>Buy zone now</h2>${bz.length?bz.map(([s,r])=>stockRow(s,r)).join(''):`<div class="empty">No halal stock is in the buy zone today. Patience is part of the plan.</div>`}</section>`;
+};
+V.holdings=()=>{
+  const G=groups();
+  return`<section><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h2 style="margin:0">Your holdings</h2><button class="btn pri" data-act="trade">Add buy or sell</button></div></section>
+  <section style="padding-top:4px">${G.length?G.map(h=>{const g=h.price/h.avg-1;return`<div class="row" data-s="${esc(h.symbol)}" role="button" tabindex="0"><div class="g"><b>${esc(h.symbol)}</b> ${pill(h.st.status)}<div class="mut num" style="font-size:13px">${+h.qty.toFixed(2)} @ ${inr(h.avg)} · ${days(h.first)} days${h.flags.length?' · <span class="dn">'+h.flags.length+' alert</span>':''}</div></div>${spark(h.st.spark)}<div class="r num"><b>${inr(h.value)}</b><div style="font-size:13px" class="${g>=0?'up':'dn'}">${pct(g)}</div></div></div>`}).join(''):`<div class="empty">No holdings yet. Tap Add buy or sell to record your first purchase.</div>`}</section>`;
+};
+V.picks=()=>{
+  const q=S.q.toUpperCase();
+  const rows=Object.entries(S.snap.stocks).filter(([s,r])=>(S.filter==='ALL'||r.status===S.filter)&&(!q||s.includes(q)||(r.name||'').toUpperCase().includes(q))).sort((a,b)=>(b[1].score??-1)-(a[1].score??-1));
+  const c=S.snap.counts||{};
+  return`<section><h2>Halal picks</h2><input id="q" type="search" placeholder="Search TCS or Infosys" value="${esc(S.q)}" style="width:100%">
+   <div class="chips">${[['PASS','Halal '+(c.PASS??'')],['REVIEW','Review '+(c.REVIEW??'')],['FAIL','Not halal '+(c.FAIL??'')],['ALL','All']].map(([k,l])=>`<button data-f="${k}" aria-pressed="${S.filter===k}">${l}</button>`).join('')}</div>
+   <div class="mut" style="font-size:13px">Sorted by buy score. 70+ in an uptrend dip triggers an alert.</div></section>
+  <section style="padding-top:4px">${rows.slice(0,150).map(([s,r])=>stockRow(s,r)).join('')||'<div class="empty">No stocks match.</div>'}</section>`;
+};
+V.settings=()=>`<section><h2>Connect your repo</h2><p class="mut" style="font-size:15px;margin:0 0 12px">Your token is saved only in this browser. Create a fine-grained token on GitHub with access to your tracker repo only: Contents read and write, Actions read and write.</p>
+  <form id="cf"><label>GitHub username<input name="owner" value="${esc(cfg.owner)}" autocomplete="username" placeholder="yourname"></label>
+  <label>Repository name<input name="repo" value="${esc(cfg.repo)}" placeholder="halal-tracker"></label>
+  <label>Branch<input name="branch" value="${esc(cfg.branch)}"></label>
+  <label>Access token<input name="token" type="password" value="${esc(cfg.token)}" placeholder="github_pat_…" autocomplete="off"></label>
+  <button class="btn pri">Save and connect</button></form></section>
+  <section><h2>Actions</h2><div style="display:grid;gap:10px"><button class="btn" data-act="scan">Run a scan now</button><button class="btn" data-act="forget">Disconnect and forget token</button></div><p id="msg"></p></section>
+  <section class="mut" style="font-size:14px">Rule-based signals for personal research, not financial or religious advice. Confirm Shariah status with a scholar you trust.</section>`;
+
+function detail(s){
+  const r=S.snap.stocks[s]||{name:s,status:'?'};const rt=r.ratios||{};const h=groups().find(x=>x.symbol===s);
+  const lim={debt:[.33,'Debt'],cash:[.33,'Cash and deposits'],recv:[.49,'Receivables'],interest:[.05,'Interest income']};
+  $('#sheet').innerHTML=`<div class="sheet"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><h2 style="font-size:26px">${esc(s)}</h2><div class="mut">${esc(r.name)}</div></div><button class="btn" data-act="close" aria-label="Close">Close</button></div>
+  <div style="margin:10px 0">${pill(r.status)} <span class="mut" style="font-size:14px">${esc((r.halal_reasons||[]).join('; '))}</span></div>
+  <div class="big num" style="font-size:40px">${inr(r.price,2)}</div>
+  <div class="fig" id="fig"></div>
+  <div class="kv"><div>Buy score<b>${r.score??'–'}/100</b></div><div>vs 200-day avg<b class="${r.vs_sma200<0?'dn':'up'}">${pct(r.vs_sma200)}</b></div><div>From 52w high<b>${pct(r.from_high)}</b></div><div>RSI<b>${r.rsi!=null?Math.round(r.rsi):'–'}</b></div><div>P/E<b>${r.pe?Math.round(r.pe):'–'}</b></div><div>ROE<b>${r.roe!=null?Math.round(r.roe*100)+'%':'–'}</b></div></div>
+  ${r.score_reasons?`<p style="margin:0 0 14px"><b>Why:</b> ${esc(r.score_reasons.join(', '))}</p>`:''}
+  <h3 style="font-size:17px;margin:6px 0 8px">Shariah ratios</h3>${Object.entries(lim).map(([k,[L,n]])=>{const v=rt[k];if(v==null)return`<div style="font-size:14px">${n}: no data</div>`;const w=Math.min(v/(L*1.5),1)*100;return`<div class="num" style="font-size:14px;display:flex;justify-content:space-between"><span>${n}</span><span>${(v*100).toFixed(1)}% <span class="mut">limit ${L*100}%</span></span></div><div class="bar"><i class="${v>L?'x':''}" style="width:${w}%"></i><s style="left:${100/1.5}%"></s></div>`}).join('')}
+  ${r.purification!=null?`<p class="mut" style="font-size:14px">Purify about ${(r.purification*100).toFixed(1)}% of dividends from this stock.</p>`:''}
+  ${h?`<div class="flag INFO"><b>You hold ${+h.qty.toFixed(2)}</b> at ${inr(h.avg)}. ${pct(h.price/h.avg-1)} · ${days(h.first)} days</div>`:''}
+  ${h?.flags?.map(f=>`<div class="flag ${esc(f[1])}">${esc(f[2])}</div>`).join('')||''}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px"><button class="btn pri" data-act="trade" data-side="buy" data-sym="${esc(s)}">Record buy</button><button class="btn" data-act="trade" data-side="sell" data-sym="${esc(s)}">Record sell</button></div></div>`;
+  const f=$('#fig');const draw=()=>{const a=r.spark;if(!a){f.innerHTML='<div class="empty">No price history yet.</div>';return}const W=f.clientWidth,H=f.clientHeight,mn=Math.min(...a),mx=Math.max(...a),rg=mx-mn||1,y=v=>(H-18-(v-mn)/rg*(H-30)).toFixed(1),x=i=>(i/(a.length-1)*W).toFixed(1);
+    const c=a[a.length-1]>=a[0]?'var(--ok)':'var(--bad)';f.innerHTML=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="One-year weekly price"><line x1="0" x2="${W}" y1="${H-12}" y2="${H-12}" stroke="var(--line)"/><polyline points="${a.map((v,i)=>x(i)+','+y(v)).join(' ')}" fill="none" stroke="${c}" stroke-width="2.2"/><text x="0" y="${H-1}" font-size="12" fill="var(--mut)">1 year ago</text><text x="${W}" y="${H-1}" font-size="12" fill="var(--mut)" text-anchor="end">now</text><text x="4" y="12" font-size="12" fill="var(--mut)">${inr(mx)}</text></svg>`};
+  $('#view').hidden=true;scrollTo(0,0);const ro=new ResizeObserver(draw);ro.observe(f);
+}
+
+function tradeForm(side='buy',sym=''){
+  const syms=Object.keys(S.snap.stocks).sort();
+  $('#sheet').innerHTML=`<div class="sheet"><div style="display:flex;justify-content:space-between;align-items:center"><h2>Record a trade</h2><button class="btn" data-act="close">Close</button></div>
+  <form id="tf" style="margin-top:14px"><div class="seg"><button type="button" data-side="buy" aria-pressed="${side==='buy'}">Buy</button><button type="button" data-side="sell" aria-pressed="${side==='sell'}">Sell</button></div>
+  <label>Stock symbol<input name="sym" list="syms" value="${esc(sym)}" placeholder="TCS" autocapitalize="characters" required></label><datalist id="syms">${syms.map(s=>`<option value="${esc(s)}">`).join('')}</datalist>
+  <label>Quantity<input name="qty" type="number" inputmode="decimal" min="0" step="any" required></label>
+  <label>Price per share (₹)<input name="price" type="number" inputmode="decimal" min="0" step="any" value="${sym&&S.snap.stocks[sym]?.price||''}" required></label>
+  <label>Date<input name="date" type="date" value="${today()}" required></label>
+  <p id="tmsg" style="margin:0;font-weight:600"></p><button class="btn pri" id="tgo">Save ${side}</button></form></div>`;
+  $('#tf').dataset.side=side;$('#view').hidden=true;scrollTo(0,0);
+}
+
+async function saveTrade(f){
+  const side=f.dataset.side,sym=f.sym.value.trim().toUpperCase().replace(/\.NS$/,''),qty=+f.qty.value,price=+f.price.value,date=f.date.value,msg=$('#tmsg');
+  if(!sym||!(qty>0)||!(price>0)){msg.className='dn';msg.textContent='Enter a symbol, quantity and price above zero.';return}
+  let lots=[...S.lots],trades='';
+  if(side==='buy'){lots.push({symbol:sym,qty,buy_price:price,buy_date:date})}
+  else{const have=lots.filter(l=>l.symbol===sym).reduce((a,l)=>a+l.qty,0);if(qty>have+1e-9){msg.className='dn';msg.textContent=`You hold only ${have} ${sym}.`;return}
+    let left=qty;const keep=[];for(const l of [...lots].sort((a,b)=>a.buy_date.localeCompare(b.buy_date))){if(l.symbol!==sym||left<=1e-9){keep.push(l);continue}const t=Math.min(l.qty,left);left-=t;
+      const term=(new Date(date)-new Date(l.buy_date))/864e5>365?'LONG':'SHORT';trades+=`${sym},${t},${l.buy_price},${l.buy_date},${price},${date},${(t*(price-l.buy_price)).toFixed(2)},${term}\n`;if(l.qty-t>1e-9)keep.push({...l,qty:l.qty-t})}lots=keep}
+  msg.className='mut';msg.textContent='Saving…';$('#tgo').disabled=true;
+  try{
+    if(!S.demo){await putFile('holdings.csv',lotsCsv(lots),`${side} ${qty} ${sym} @ ${price}`);
+      if(trades){const old=(await getRaw('data/trades.csv'))||'symbol,qty,buy_price,buy_date,sell_price,sell_date,gain,term\n';await putFile('data/trades.csv',old+trades,`log sale ${sym}`)}}
+    S.lots=lots;msg.className='up';msg.textContent=S.demo?'Saved on this screen only (sample mode).':'Saved to your repo. Alerts include it from the next scan.';
+    const st=S.snap.stocks[sym]?.status;if(side==='buy'&&st!=='PASS')msg.textContent+=` Note: halal status is ${st||'not scanned yet'}.`;
+    setTimeout(()=>{$('#sheet').innerHTML='';location.hash='#holdings';route()},1400);
+  }catch(e){msg.className='dn';msg.textContent=e.message+'. Check your token in Settings.';$('#tgo').disabled=false}
+}
+
+/* ---------- routing + events ---------- */
+function route(){
+  const v=(location.hash||'#home').slice(1);const name=V[v]?v:'home';
+  if(!S.snap)return;$('#view').hidden=false;$('#view').innerHTML=V[name]();
+  document.querySelectorAll('nav a').forEach(a=>{if(a.getAttribute('href')==='#'+name)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current')});
+}
+addEventListener('hashchange',()=>{$('#sheet').innerHTML='';route();scrollTo(0,0)});
+document.addEventListener('click',async e=>{
+  const row=e.target.closest('.row[data-s]');if(row){detail(row.dataset.s);return}
+  const f=e.target.closest('[data-f]');if(f){S.filter=f.dataset.f;route();return}
+  const sd=e.target.closest('.seg [data-side]');if(sd){const fm=$('#tf');fm.dataset.side=sd.dataset.side;fm.querySelectorAll('.seg button').forEach(b=>b.setAttribute('aria-pressed',b===sd));$('#tgo').textContent='Save '+sd.dataset.side;return}
+  const a=e.target.closest('[data-act]');if(!a)return;const act=a.dataset.act;
+  if(act==='close'){$('#sheet').innerHTML='';$('#view').hidden=false}
+  if(act==='trade')tradeForm(a.dataset.side||'buy',a.dataset.sym||'');
+  if(act==='forget'){cfg={owner:'',repo:'',branch:'main',token:''};store.set('ht.cfg',cfg);load()}
+  if(act==='scan'){const m=$('#msg');if(!live()){m.className='dn';m.textContent='Connect your repo first.';return}m.className='mut';m.textContent='Starting…';
+    try{const r=await api('actions/workflows/daily-scan.yml/dispatches',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ref:cfg.branch})});if(!r.ok)throw new Error('GitHub '+r.status);m.className='up';m.textContent='Scan started. Results in about 5 to 15 minutes; tap Reload then.'}catch(err){m.className='dn';m.textContent=err.message+'. Your token needs Actions read and write.'}}
+});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('.row[data-s]'))detail(e.target.dataset.s)});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;const pos=e.target.selectionStart;route();const q=$('#q');q.focus();q.setSelectionRange(pos,pos)}});
+document.addEventListener('submit',e=>{e.preventDefault();
+  if(e.target.id==='cf'){const fd=new FormData(e.target);cfg={owner:fd.get('owner').trim(),repo:fd.get('repo').trim(),branch:fd.get('branch').trim()||'main',token:fd.get('token').trim()};store.set('ht.cfg',cfg);location.hash='#home';load()}
+  if(e.target.id==='tf')saveTrade(e.target);
+});
+$('#refresh').addEventListener('click',load);
+load();
+}
+</script>
+</body>
+</html>

@@ -87,7 +87,7 @@ let S={snap:null,lots:[],demo:true,filter:'PASS',q:''};
 const live=()=>cfg.owner&&cfg.repo&&cfg.token;
 
 /* ---------- GitHub ---------- */
-const api=(p,o={})=>fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}/${p}`,{...o,headers:{Authorization:'Bearer '+cfg.token,'X-GitHub-Api-Version':'2022-11-28',...(o.headers||{})}});
+const api=(p,o={})=>fetch(`https://api.github.com/repos/${cfg.owner}/${cfg.repo}${p?'/'+p:''}`,{...o,headers:{Authorization:'Bearer '+cfg.token,'X-GitHub-Api-Version':'2022-11-28',...(o.headers||{})}});
 async function getRaw(path){const r=await api(`contents/${path}?ref=${cfg.branch}&t=${Date.now()}`,{headers:{Accept:'application/vnd.github.raw+json'}});if(r.status===404)return null;if(!r.ok)throw new Error(`GitHub ${r.status} reading ${path}`);return r.text()}
 async function putFile(path,text,message){
   const r=await api(`contents/${path}?ref=${cfg.branch}`,{headers:{Accept:'application/vnd.github+json'}});
@@ -129,13 +129,18 @@ async function load(){
   $('#upd').textContent='Loading…';
   try{
     if(live()){
+      const rr=await api('');
+      if(rr.status===401)throw new Error('Token is wrong or expired. Make a new one and paste it in Settings.');
+      if(rr.status===403||rr.status===404)throw new Error(`Can't open ${cfg.owner}/${cfg.repo}. Check the spelling in Settings, and that your token has access to this repo.`);
+      if(!rr.ok)throw new Error('GitHub error '+rr.status+'. Try Reload.');
       const [snapT,lotT]=await Promise.all([getRaw('data/snapshot.json'),getRaw('holdings.csv')]);
-      S.snap=snapT?JSON.parse(snapT):{stocks:{},market:{level:'UNKNOWN',reasons:['No scan yet. Run one from Settings.']},holdings:[],counts:{}};
+      S.snap=snapT?JSON.parse(snapT):{stocks:{},market:{level:'UNKNOWN',reasons:['Connected to your repo, but no scan results yet. Wait for the scan to finish (green tick in GitHub Actions), then tap Reload.']},holdings:[],counts:{}};
       S.lots=parseLots(lotT);S.demo=false;
     }else{Object.assign(S,demo(),{demo:true})}
-    $('#upd').textContent=S.snap.generated?'Updated '+String(S.snap.generated).replace('T',' ').slice(0,16)+' IST':'Not scanned yet';
-  }catch(e){Object.assign(S,demo(),{demo:true});$('#upd').textContent='Could not reach GitHub, showing sample';console.error(e)}
-  $('#demo').hidden=!S.demo;route();
+    $('#upd').textContent=S.snap.generated?'Updated '+String(S.snap.generated).replace('T',' ').slice(0,16)+' IST':(S.demo?'Sample data':'Connected · waiting for first scan');
+  }catch(e){Object.assign(S,demo(),{demo:true});$('#upd').textContent='Not connected';console.error(e);
+    $('#demo').hidden=false;$('#demo').textContent=(e.message.startsWith('Failed to fetch')?'No internet connection, or GitHub is unreachable.':e.message)+' Showing sample data.';route();return}
+  $('#demo').textContent='Sample data. Connect your repo in Settings to see your own.';$('#demo').hidden=!S.demo;route();
 }
 
 /* ---------- helpers ---------- */
